@@ -1,0 +1,1 @@
+<img src="assets/imgs/product.jpg" style="height: 700px; width: 1240px;">
