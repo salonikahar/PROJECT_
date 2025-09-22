@@ -1,5 +1,5 @@
 <?php
-session_start();    
+session_start();
 
 if(!isset($_SESSION['admin_logged_in'])){
     header('location: login.php');
@@ -8,26 +8,64 @@ if(!isset($_SESSION['admin_logged_in'])){
 
 include('../server/connection.php');
 
+// Pagination and search parameters
+$items_per_page = 10;
+$page = isset($_GET['page']) ? (int)$_GET['page'] : 1;
+$search = isset($_GET['search']) ? trim($_GET['search']) : '';
+$offset = ($page - 1) * $items_per_page;
 
-$sql = "SELECT * FROM products";
-$result = $conn->query($sql);
+// Build search query
+$search_condition = "";
+$params = array();
+$types = "";
 
-$products = array(); 
+if (!empty($search)) {
+    $search_param = "%$search%";
+    $search_condition = " WHERE product_name LIKE ? OR product_category LIKE ? OR product_description LIKE ?";
+    $params = array($search_param, $search_param, $search_param);
+    $types = "sss";
+}
 
+// Get total products count for pagination
+$count_sql = "SELECT COUNT(*) as total FROM products" . $search_condition;
+if (!empty($params)) {
+    $count_stmt = $conn->prepare($count_sql);
+    $count_stmt->bind_param($types, ...$params);
+    $count_stmt->execute();
+    $count_result = $count_stmt->get_result();
+} else {
+    $count_result = $conn->query($count_sql);
+}
+
+$total_products = $count_result->fetch_assoc()['total'];
+$total_pages = ceil($total_products / $items_per_page);
+
+// Get products with pagination and search
+$sql = "SELECT * FROM products" . $search_condition . " ORDER BY product_id DESC LIMIT ? OFFSET ?";
+$params[] = $items_per_page;
+$params[] = $offset;
+$types .= "ii";
+
+$stmt = $conn->prepare($sql);
+$stmt->bind_param($types, ...$params);
+$stmt->execute();
+$result = $stmt->get_result();
+
+$products = array();
 if ($result->num_rows > 0) {
-    
     while($row = $result->fetch_assoc()) {
         $products[] = $row;
     }
-} else {
-    echo "No orders found.";
 }
 
-
+// Clean up
+if (isset($count_stmt)) {
+    $count_stmt->close();
+}
+$stmt->close();
 ?>
-  
-    
-    
+
+
 <!DOCTYPE html>
 <html lang="en">
 <head>
@@ -144,7 +182,7 @@ if ($result->num_rows > 0) {
         .btn-primary1:hover{
              transform: scale(1.1);
             background-color: dodgerblue;
-                
+
         }
 
         .btn-danger {
@@ -162,18 +200,44 @@ if ($result->num_rows > 0) {
         .btn-primary:hover{
              transform: scale(1.1);
             background-color: black;
-                
+
         }
         .btn-danger:hover{
              transform: scale(1.1);
             background-color: #ff751a;
         }
 
+        /* Pagination Styles */
+        .pagination {
+            margin-top: 20px;
+            text-align: center;
+        }
+        .pagination a, .pagination span {
+            padding: 8px 12px;
+            margin: 0 2px;
+            text-decoration: none;
+            border: 1px solid #ddd;
+            border-radius: 4px;
+            color: #333;
+            background-color: #fff;
+        }
+        .pagination a:hover {
+            background-color: #f0f0f0;
+        }
+        .pagination .current {
+            background-color: dodgerblue;
+            color: white;
+            border-color: dodgerblue;
+        }
+        .pagination .disabled {
+            color: #999;
+            cursor: not-allowed;
+        }
 
     </style>
 </head>
 <body>
-  
+
 
         <?php include('sidemenu.php'); ?>
 
@@ -185,8 +249,33 @@ if ($result->num_rows > 0) {
 
 <div id="orders">
     <div class="header">
-    <h1>products</h1>
-   </div>
+        <h1>Products</h1>
+
+        <!-- Search Form -->
+        <div style="margin-bottom: 20px;">
+            <form method="GET" action="" style="display: inline-block;">
+                <input type="text" name="search" placeholder="Search products by name, category, or description..."
+                       value="<?php echo htmlspecialchars($search); ?>"
+                       style="padding: 8px; width: 300px; border: 1px solid #ddd; border-radius: 4px;">
+                <button type="submit" class="btn-primary" style="margin-left: 10px;">Search</button>
+                <?php if (!empty($search)): ?>
+                    <a href="products.php" class="btn-danger" style="margin-left: 10px;">Clear Search</a>
+                <?php endif; ?>
+            </form>
+        </div>
+
+        <!-- Search Results Info -->
+        <?php if (!empty($search)): ?>
+            <div style="margin-bottom: 15px; color: #666;">
+                <p>Search results for: "<strong><?php echo htmlspecialchars($search); ?></strong>" -
+                   Showing <?php echo count($products); ?> of <?php echo $total_products; ?> products</p>
+            </div>
+        <?php else: ?>
+            <div style="margin-bottom: 15px; color: #666;">
+                <p>Total Products: <?php echo $total_products; ?> | Showing page <?php echo $page; ?> of <?php echo $total_pages; ?></p>
+            </div>
+        <?php endif; ?>
+    </div>
     <table class="table table-striped table-bordered">
     <thead class="thead-dark">
         <tr>
@@ -201,35 +290,35 @@ if ($result->num_rows > 0) {
         </tr>
     </thead>
     <tbody>
-        <?php 
-        $srNo = 1; // Initialize serial number
-        foreach ($products as $product) { 
+        <?php
+        $srNo = ($page - 1) * $items_per_page + 1; // Initialize serial number based on page
+        foreach ($products as $product) {
         ?>
         <tr>
             <td><?php echo $srNo++; ?></td>
             <!-- <td><?php echo htmlspecialchars($product['product_id']); ?></td> -->
             <td>
-                <img src="<?php echo "../assets/imgs/" . htmlspecialchars($product['product_image']); ?>" 
-                     style="width: 70px; height: 70px;" 
+                <img src="<?php echo "../assets/imgs/" . htmlspecialchars($product['product_image']); ?>"
+                     style="width: 70px; height: 70px;"
                      alt="Product Image">
             </td>
             <td><?php echo htmlspecialchars($product['product_name']); ?></td>
             <td><?php echo "$" . htmlspecialchars($product['product_price']); ?></td>
             <td>
-                <a class="btn btn-sm btn-primary" 
+                <a class="btn btn-sm btn-primary"
                    href="edit_product.php?product_id=<?php echo urlencode($product['product_id']); ?>">
                    Edit
                 </a>
             </td>
             <td>
-                <a class="btn btn-sm btn-danger" 
-                   href="delete_product.php?product_id=<?php echo urlencode($product['product_id']); ?>" 
+                <a class="btn btn-sm btn-danger"
+                   href="delete_product.php?product_id=<?php echo urlencode($product['product_id']); ?>"
                    onclick="return confirm('Are you sure you want to delete this product?');">
                    Delete
                 </a>
             </td>
             <td>
-                <a class="btn btn-sm btn-primary" 
+                <a class="btn btn-sm btn-primary"
                    href="edit_images.php?product_id=<?php echo urlencode($product['product_id']); ?>">
                    Edit Image
                 </a>
@@ -238,6 +327,59 @@ if ($result->num_rows > 0) {
         <?php } ?>
     </tbody>
 </table>
+
+<!-- Pagination Controls -->
+<?php if ($total_pages > 1): ?>
+    <div class="pagination">
+        <?php if ($page > 1): ?>
+            <a href="?page=<?php echo ($page - 1); ?><?php echo !empty($search) ? '&search=' . urlencode($search) : ''; ?>">&laquo; Previous</a>
+        <?php else: ?>
+            <span class="disabled">&laquo; Previous</span>
+        <?php endif; ?>
+
+        <?php
+        $start_page = max(1, $page - 2);
+        $end_page = min($total_pages, $page + 2);
+
+        if ($start_page > 1): ?>
+            <a href="?page=1<?php echo !empty($search) ? '&search=' . urlencode($search) : ''; ?>">1</a>
+            <?php if ($start_page > 2): ?>
+                <span>...</span>
+            <?php endif; ?>
+        <?php endif; ?>
+
+        <?php for ($i = $start_page; $i <= $end_page; $i++): ?>
+            <?php if ($i == $page): ?>
+                <span class="current"><?php echo $i; ?></span>
+            <?php else: ?>
+                <a href="?page=<?php echo $i; ?><?php echo !empty($search) ? '&search=' . urlencode($search) : ''; ?>"><?php echo $i; ?></a>
+            <?php endif; ?>
+        <?php endfor; ?>
+
+        <?php if ($end_page < $total_pages): ?>
+            <?php if ($end_page < $total_pages - 1): ?>
+                <span>...</span>
+            <?php endif; ?>
+            <a href="?page=<?php echo $total_pages; ?><?php echo !empty($search) ? '&search=' . urlencode($search) : ''; ?>"><?php echo $total_pages; ?></a>
+        <?php endif; ?>
+
+        <?php if ($page < $total_pages): ?>
+            <a href="?page=<?php echo ($page + 1); ?><?php echo !empty($search) ? '&search=' . urlencode($search) : ''; ?>">Next &raquo;</a>
+        <?php else: ?>
+            <span class="disabled">Next &raquo;</span>
+        <?php endif; ?>
+    </div>
+<?php endif; ?>
+
+<!-- No Results Message -->
+<?php if (empty($products)): ?>
+    <div style="text-align: center; margin-top: 50px; color: #666;">
+        <h3>No products found</h3>
+        <?php if (!empty($search)): ?>
+            <p>Try adjusting your search terms or <a href="products.php">view all products</a></p>
+        <?php endif; ?>
+    </div>
+<?php endif; ?>
 
 </div>
 
